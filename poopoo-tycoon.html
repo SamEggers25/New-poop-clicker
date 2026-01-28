@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PooPoo Tycoon: Ultra Satisfying Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;700;900&display=swap');
+        
+        body {
+            background-color: #fdfcf0;
+            font-family: 'Lexend', sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        .glass {
+            background: rgba(255, 255, 255, 0.4);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .frenzy-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            background: radial-gradient(circle, rgba(251, 191, 36, 0.15) 0%, transparent 70%);
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        .frenzy-active .frenzy-overlay {
+            opacity: 1;
+        }
+
+        @keyframes float-up-fast {
+            0% { transform: translateY(0) scale(0.5); opacity: 1; }
+            100% { transform: translateY(-150px) scale(1.5); opacity: 0; }
+        }
+
+        .pop-text {
+            position: absolute;
+            pointer-events: none;
+            animation: float-up-fast 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            font-weight: 900;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #dcd2b3;
+            border-radius: 10px;
+        }
+    </style>
+    <script type="importmap">
+    {
+      "imports": {
+        "react/": "https://esm.sh/react@^19.2.4/",
+        "react": "https://esm.sh/react@^19.2.4",
+        "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
+        "react-dom/client": "https://esm.sh/react-dom@^19.2.4/client",
+        "framer-motion": "https://esm.sh/framer-motion@^11.0.0",
+        "@google/genai": "https://esm.sh/@google/genai@^1.38.0"
+      }
+    }
+    </script>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="module">
+        import React, { useState, useEffect, useCallback, useRef } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { motion, AnimatePresence, useAnimation } from 'framer-motion';
+        import { GoogleGenAI } from "@google/genai";
+
+        // Constants
+        const INITIAL_UPGRADES = [
+          // Click Upgrades
+          { id: 'tp_single', name: 'Single Ply TP', description: 'Increases your click power by 1.', basePrice: 15, multiplier: 1.15, type: 'click', value: 1, owned: 0, icon: '🧻' },
+          { id: 'tp_luxury', name: 'Quilted Northern', description: 'Increases your click power by 5.', basePrice: 150, multiplier: 1.2, type: 'click', value: 5, owned: 0, icon: '🚽' },
+          { id: 'golden_plunger', name: 'Golden Plunger', description: 'The ultimate tool. Increases click power by 25.', basePrice: 1000, multiplier: 1.3, type: 'click', value: 25, owned: 0, icon: '🔱' },
+          
+          // Crit Upgrades
+          { id: 'lucky_corn', name: 'Lucky Corn', description: 'Adds 2% chance to land a critical hit.', basePrice: 500, multiplier: 1.5, type: 'crit_chance', value: 0.02, owned: 0, icon: '🌽' },
+          { id: 'sharp_porcelain', name: 'Sharp Porcelain', description: 'Critical hits deal 1x more damage.', basePrice: 800, multiplier: 1.6, type: 'crit_multi', value: 1.0, owned: 0, icon: '💠' },
+          
+          // Passive Upgrades
+          { id: 'diaper_duty', name: 'Baby Diapers', description: 'A small source of income. +1 PPS.', basePrice: 50, multiplier: 1.12, type: 'passive', value: 1, owned: 0, icon: '👶' },
+          { id: 'stray_dog', name: 'Stray Dog', description: 'Loyal and productive. +5 PPS.', basePrice: 300, multiplier: 1.15, type: 'passive', value: 5, owned: 0, icon: '🐕' },
+          { id: 'porta_potty', name: 'Porta-Potty', description: 'Portable and profitable. +15 PPS.', basePrice: 1200, multiplier: 1.18, type: 'passive', value: 15, owned: 0, icon: '⛺' },
+          
+          // Golden Poop Upgrades
+          { id: 'golden_fiber', name: 'Golden Fiber', description: 'Golden Poops spawn 10% more often.', basePrice: 2000, multiplier: 1.8, type: 'golden_chance', value: 0.1, owned: 0, icon: '🌾' },
+          { id: 'shiny_polish', name: 'Shiny Polish', description: 'Golden Buff lasts 5 seconds longer.', basePrice: 5000, multiplier: 1.9, type: 'golden_duration', value: 5, owned: 0, icon: '✨' },
+          { id: 'alchemy_bowl', name: 'Alchemist Bowl', description: 'Golden Poop multiplier increased by 2x.', basePrice: 10000, multiplier: 2.0, type: 'golden_power', value: 2, owned: 0, icon: '🏺' },
+
+          { id: 'city_sewer', name: 'City Sewer System', description: 'Industrial scale production. +50 PPS.', basePrice: 5000, multiplier: 1.2, type: 'passive', value: 50, owned: 0, icon: '🏙️' },
+          { id: 'sewage_plant', name: 'Treatment Plant', description: 'Efficient and automated. +200 PPS.', basePrice: 25000, multiplier: 1.22, type: 'passive', value: 200, owned: 0, icon: '🏭' },
+          { id: 'poop_dimension', name: 'The Brown Portal', description: 'Tapping into a parallel reality. +1000 PPS.', basePrice: 150000, multiplier: 1.25, type: 'passive', value: 1000, owned: 0, icon: '🌀' }
+        ];
+
+        const INITIAL_ACHIEVEMENTS = [
+          { id: 'first_poop', name: 'Fresh Start', description: 'Collect your first 10 poops.', requirement: 10, type: 'total', unlocked: false },
+          { id: 'hunder_poop', name: 'Century Club', description: 'Collect 100 poops.', requirement: 100, type: 'total', unlocked: false },
+          { id: 'k_poop', name: 'Kilogram of Gold', description: 'Collect 1,000 poops.', requirement: 1000, type: 'total', unlocked: false },
+          { id: 'pps_10', name: 'Steady Flow', description: 'Reach 10 PPS.', requirement: 10, type: 'pps', unlocked: false },
+          { id: 'pps_100', name: 'Industrialist', description: 'Reach 100 PPS.', requirement: 100, type: 'pps', unlocked: false }
+        ];
+
+        // Gemini Service
+        class GeminiService {
+          async getPoopWisdom() {
+            try {
+              const apiKey = prompt("Enter your Google AI API key (or leave blank for fallback wisdom):");
+              if (!apiKey) {
+                return "Sometimes you gotta just go with the flow.";
+              }
+              
+              const ai = new GoogleGenAI({ apiKey: apiKey });
+              const response = await ai.models.generateContent({
+                model: 'gemini-3-flash-preview',
+                contents: "Give me a single sentence of 'poop wisdom' or a funny poop pun for a clicker game. Keep it short and cheeky.",
+                config: {
+                  systemInstruction: "You are the 'Great Poo-dha', a mystical entity in a poop clicker game. You provide funny, short, and engaging puns or wise sayings related to bathrooms, digestion, and waste.",
+                  temperature: 0.9,
+                }
+              });
+              return response.text?.trim() || "Stay regular, my friend.";
+            } catch (error) {
+              console.error("Gemini Error:", error);
+              return "Sometimes you gotta just go with the flow.";
+            }
+          }
+        }
+
+        const geminiService = new GeminiService();
+
+        // Components
+        const Stats = ({ pps, cpc, total, current }) => {
+          return (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-white/60 p-3 rounded-xl border-2 border-[#dcd2b3]">
+                <div className="text-[10px] uppercase font-bold text-gray-500 tracking-wider">Per Second</div>
+                <div className="text-xl font-black text-[#78350f]">{pps.toLocaleString()}</div>
+              </div>
+              <div className="bg-white/60 p-3 rounded-xl border-2 border-[#dcd2b3]">
+                <div className="text-[10px] uppercase font-bold text-gray-500 tracking-wider">Per Click</div>
+                <div className="text-xl font-black text-[#78350f]">{cpc.toLocaleString()}</div>
+              </div>
+              <div className="col-span-2 bg-white/60 p-3 rounded-xl border-2 border-[#dcd2b3]">
+                <div className="text-[10px] uppercase font-bold text-gray-500 tracking-wider">Lifetime Total</div>
+                <div className="text-lg font-black text-[#78350f]">{Math.floor(total).toLocaleString()}</div>
+              </div>
+            </div>
+          );
+        };
+
+        const PoopWisdom = ({ totalPoops }) => {
+          const [wisdom, setWisdom] = useState("Tap for the golden fortune.");
+          const [loading, setLoading] = useState(false);
+          const [lastThreshold, setLastThreshold] = useState(0);
+
+          const fetchWisdom = async () => {
+            setLoading(true);
+            const newWisdom = await geminiService.getPoopWisdom();
+            setWisdom(newWisdom);
+            setLoading(false);
+          };
+
+          useEffect(() => {
+            const threshold = Math.floor(totalPoops / 500);
+            if (threshold > lastThreshold) {
+              setLastThreshold(threshold);
+              fetchWisdom();
+            }
+          }, [totalPoops, lastThreshold]);
+
+          return (
+            <div className="bg-[#78350f] text-[#fdfcf0] p-4 rounded-2xl shadow-inner relative overflow-hidden">
+              <div className="text-[10px] uppercase font-black opacity-40 mb-1 tracking-[0.2em]">The Poo-dha Speaks</div>
+              <p className={`italic text-sm font-medium leading-relaxed transition-opacity duration-500 ${loading ? 'opacity-30' : 'opacity-100'}`}>
+                "{wisdom}"
+              </p>
+              
+              <button 
+                onClick={fetchWisdom}
+                disabled={loading}
+                className="mt-3 text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold uppercase tracking-wider transition-colors disabled:opacity-50"
+              >
+                Seek Guidance
+              </button>
+
+              <div className="absolute -bottom-2 -right-2 opacity-10 text-4xl transform rotate-12">📿</div>
+            </div>
+          );
+        };
+
+        const GoldenPoop = ({ visible, position, onClick }) => {
+          return (
+            <AnimatePresence>
+              {visible && (
+                <motion.button
+                  initial={{ scale: 0, rotate: -180, opacity: 0 }}
+                  animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                  exit={{ scale: 0, opacity: 0 }}
+                  whileHover={{ scale: 1.2 }}
+                  whileTap={{ scale: 0.8 }}
+                  onClick={onClick}
+                  className="fixed z-[100] text-7xl filter drop-shadow-[0_0_20px_rgba(251,191,36,0.8)] cursor-pointer select-none touch-none"
+                  style={{ 
+                    left: `${position.x}%`, 
+                    top: `${position.y}%`,
+                    transform: 'translate(-50%, -50%)'
+                  }}
+                >
+                  <motion.div
+                    animate={{ 
+                      filter: ['brightness(1)', 'brightness(1.5)', 'brightness(1)'],
+                      scale: [1, 1.05, 1]
+                    }}
+                    transition={{ repeat: Infinity, duration: 1 }}
+                  >
+                    💩
+                    <div className="absolute inset-0 text-7xl opacity-40 mix-blend-overlay">✨</div>
+                  </motion.div>
+                  <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-yellow-400 text-white text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap uppercase tracking-widest shadow-lg">
+                    Click Me!
+                  </div>
+                </motion.button>
+              )}
+            </AnimatePresence>
+          );
+        };
+
+        const Clicker = ({ onClick, cpc, isFrenzy, isGolden }) => {
+          const controls = useAnimation();
+          const [particles, setParticles] = useState([]);
+
+          const handleInteraction = async (e) => {
+            const clientX = 'clientX' in e ? e.clientX : e.touches[0].clientX;
+            const clientY = 'clientY' in e ? e.clientY : e.touches[0].clientY;
+
+            const isCrit = onClick();
+
+            controls.start({
+              scale: isCrit ? [1, 0.7, 1.3, 1] : [1, 0.85, 1.1, 1],
+              rotate: isCrit ? [0, -15, 15, 0] : [0, -5, 5, 0],
+              transition: { duration: 0.15, ease: "easeOut" }
+            });
+
+            const newParticles = Array.from({ length: isCrit ? 12 : 5 }).map((_, i) => ({
+              id: Date.now() + i,
+              x: clientX,
+              y: clientY,
+              isCrit
+            }));
+
+            setParticles(prev => [...prev, ...newParticles]);
+            setTimeout(() => {
+              setParticles(prev => prev.filter(p => !newParticles.find(np => np.id === p.id)));
+            }, 1000);
+          };
+
+          return (
+            <div className="relative">
+              {particles.map(p => (
+                <motion.div
+                  key={p.id}
+                  initial={{ x: p.x, y: p.y, opacity: 1, scale: p.isCrit ? 1.5 : 1 }}
+                  animate={{ 
+                    x: p.x + (Math.random() - 0.5) * 600, 
+                    y: p.y - Math.random() * 600,
+                    opacity: 0,
+                    scale: 0.2,
+                    rotate: Math.random() * 720
+                  }}
+                  transition={{ duration: 0.8, ease: "easeOut" }}
+                  className="fixed pointer-events-none z-[99] text-3xl"
+                  style={{ top: 0, left: 0 }}
+                >
+                  {p.isCrit ? '💥' : (isGolden ? '💰' : (isFrenzy ? '✨' : '💩'))}
+                </motion.div>
+              ))}
+
+              <motion.div 
+                animate={{ 
+                  scale: (isFrenzy || isGolden) ? [1, 1.4, 1] : 1.2,
+                  opacity: (isFrenzy || isGolden) ? [0.3, 0.6, 0.3] : 0.1,
+                  backgroundColor: isGolden ? '#fbbf24' : (isFrenzy ? '#f97316' : '#78350f')
+                }}
+                transition={{ repeat: Infinity, duration: 2 }}
+                className="absolute inset-0 rounded-full blur-3xl"
+              />
+
+              <motion.button
+                animate={controls}
+                onPointerDown={handleInteraction}
+                className="relative text-[180px] md:text-[240px] leading-none select-none touch-none outline-none filter drop-shadow-2xl"
+                whileHover={{ scale: 1.05 }}
+                style={{ cursor: 'pointer' }}
+              >
+                <span className="block drop-shadow-[0_10px_10px_rgba(0,0,0,0.2)]">
+                  {isGolden ? '💎' : (isFrenzy ? '👑' : '💩')}
+                </span>
+              </motion.button>
+              
+              <motion.div 
+                key={cpc}
+                initial={{ opacity: 0, y: 0 }}
+                animate={{ opacity: 1, y: -20 }}
+                className={`absolute -top-12 left-1/2 -translate-x-1/2 font-black text-3xl ${isGolden ? 'text-yellow-600' : 'text-[#78350f]'}`}
+              >
+                +{Math.floor(cpc).toLocaleString()}
+              </motion.div>
+            </div>
+          );
+        };
+
+        const getBenefitLabel = (type, value) => {
+          switch(type) {
+            case 'click': return `+${value} Click`;
+            case 'passive': return `+${value} PPS`;
+            case 'crit_chance': return `+${(value * 100).toFixed(0)}% Crit`;
+            case 'crit_multi': return `+${value}x Crit`;
+            case 'golden_chance': return `+${(value * 100).toFixed(0)}% Luck`;
+            case 'golden_duration': return `+${value}s Buff`;
+            case 'golden_power': return `+${value}x Buff`;
+            default: return '';
+          }
+        };
+
+        const Shop = ({ upgrades, poops, onBuy }) => {
+          return (
+            <div className="flex flex-col gap-3 pb-20">
+              {upgrades.map((u, idx) => {
+                const cost = Math.floor(u.basePrice * Math.pow(u.multiplier, u.owned));
+                const canAfford = poops >= cost;
+
+                return (
+                  <motion.button
+                    key={u.id}
+                    initial={{ x: 50, opacity: 0 }}
+                    animate={{ x: 0, opacity: 1 }}
+                    transition={{ delay: idx * 0.05 }}
+                    onClick={() => onBuy(u.id)}
+                    disabled={!canAfford}
+                    whileHover={canAfford ? { scale: 1.02, x: -5 } : {}}
+                    whileTap={canAfford ? { scale: 0.95 } : {}}
+                    className={`group relative flex items-center gap-4 p-4 rounded-2xl border-2 transition-all overflow-hidden
+                      ${canAfford 
+                        ? 'bg-white border-white/50 shadow-sm hover:shadow-md cursor-pointer' 
+                        : 'bg-gray-100/50 border-transparent opacity-60 cursor-not-allowed grayscale'}
+                    `}
+                  >
+                    <div className={`text-3xl w-14 h-14 rounded-xl flex items-center justify-center transition-transform group-hover:rotate-12 ${canAfford ? 'bg-orange-50' : 'bg-gray-200'}`}>
+                      {u.icon}
+                    </div>
+                    
+                    <div className="flex-1 text-left">
+                      <div className="flex justify-between items-start">
+                        <span className="font-bold text-[#78350f]">{u.name}</span>
+                        <span className="font-black text-[10px] bg-[#78350f] text-white px-2 py-0.5 rounded-full">Lv {u.owned}</span>
+                      </div>
+                      <p className="text-[10px] text-gray-500 font-medium mb-1 line-clamp-1">{u.description}</p>
+                      <div className="flex justify-between items-center mt-1">
+                        <span className={`font-black text-sm ${canAfford ? 'text-orange-600' : 'text-gray-400'}`}>
+                          💩 {cost.toLocaleString()}
+                        </span>
+                        <span className="text-[9px] font-black text-gray-400 uppercase tracking-tighter">
+                          {getBenefitLabel(u.type, u.value)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {!canAfford && (
+                       <div className="absolute inset-0 bg-white/10 pointer-events-none" />
+                    )}
+                  </motion.button>
+                );
+              })}
+            </div>
+          );
+        };
+
+        const AchievementCard = ({ ach, totalPoops, pps }) => {
+          const isUnlocked = (ach.type === 'total' && totalPoops >= ach.requirement) || (ach.type === 'pps' && pps >= ach.requirement);
+          return (
+            <motion.div 
+              animate={{ filter: isUnlocked ? 'grayscale(0%)' : 'grayscale(100%)', opacity: isUnlocked ? 1 : 0.4 }}
+              className={`p-3 rounded-xl border-2 transition-all ${isUnlocked ? 'bg-[#78350f] text-white border-orange-400' : 'bg-white/40 border-gray-200'}`}
+            >
+              <div className="font-bold text-xs uppercase tracking-wider">{ach.name}</div>
+              <div className="text-[10px] opacity-80">{ach.description}</div>
+            </motion.div>
+          );
+        };
+
+        // Main App Component
+        const App = () => {
+          const [poops, setPoops] = useState(0);
+          const [totalPoops, setTotalPoops] = useState(0);
+          const [upgrades, setUpgrades] = useState(INITIAL_UPGRADES);
+          const [achievements, setAchievements] = useState(INITIAL_ACHIEVEMENTS);
+          
+          // Core Stats
+          const [pps, setPps] = useState(0);
+          const [cpc, setCpc] = useState(1);
+          const [critChance, setCritChance] = useState(0.05);
+          const [critMulti, setCritMulti] = useState(2.0);
+          
+          // Golden Poop Stats
+          const [goldenChanceMulti, setGoldenChanceMulti] = useState(1.0);
+          const [goldenBaseDuration, setGoldenBaseDuration] = useState(15);
+          const [goldenBasePower, setGoldenBasePower] = useState(7);
+
+          // Active States
+          const [notifications, setNotifications] = useState([]);
+          const [combo, setCombo] = useState(0);
+          const [isFrenzy, setIsFrenzy] = useState(false);
+          const [goldenBuffActive, setGoldenBuffActive] = useState(false);
+          const [goldenBuffTime, setGoldenBuffTime] = useState(0);
+          const [goldenPoopVisible, setGoldenPoopVisible] = useState(false);
+          const [goldenPoopPos, setGoldenPoopPos] = useState({ x: 50, y: 50 });
+
+          const comboTimeout = useRef(null);
+          const goldenSpawnInterval = useRef(null);
+
+          // Re-calculate all multipliers and base stats from upgrades
+          useEffect(() => {
+            let newPps = 0;
+            let newCpc = 1;
+            let newCritChance = 0.05;
+            let newCritMulti = 2.0;
+            let newGoldenChance = 1.0;
+            let newGoldenDur = 15;
+            let newGoldenPow = 7;
+
+            upgrades.forEach(u => {
+              const effect = u.value * u.owned;
+              if (u.type === 'passive') newPps += effect;
+              if (u.type === 'click') newCpc += effect;
+              if (u.type === 'crit_chance') newCritChance += effect;
+              if (u.type === 'crit_multi') newCritMulti += effect;
+              if (u.type === 'golden_chance') newGoldenChance += effect;
+              if (u.type === 'golden_duration') newGoldenDur += effect;
+              if (u.type === 'golden_power') newGoldenPow += effect;
+            });
+
+            setPps(newPps);
+            setCpc(newCpc);
+            setCritChance(newCritChance);
+            setCritMulti(newCritMulti);
+            setGoldenChanceMulti(newGoldenChance);
+            setGoldenBaseDuration(newGoldenDur);
+            setGoldenBasePower(newGoldenPow);
+          }, [upgrades]);
+
+          // Main Loop
+          useEffect(() => {
+            const interval = setInterval(() => {
+              const frenzyMulti = isFrenzy ? 3 : 1;
+              const goldenMulti = goldenBuffActive ? goldenBasePower : 1;
+              const amount = (pps * frenzyMulti * goldenMulti) / 20;
+              if (amount > 0) {
+                setPoops(prev => prev + amount);
+                setTotalPoops(prev => prev + amount);
+              }
+            }, 50);
+            return () => clearInterval(interval);
+          }, [pps, isFrenzy, goldenBuffActive, goldenBasePower]);
+
+          // Golden Poop Spawning Logic
+          useEffect(() => {
+            const spawnCheck = () => {
+              const baseSpawnInterval = 60000 / goldenChanceMulti;
+              
+              goldenSpawnInterval.current = window.setTimeout(() => {
+                if (!goldenPoopVisible) {
+                  setGoldenPoopPos({
+                    x: 10 + Math.random() * 80,
+                    y: 10 + Math.random() * 80
+                  });
+                  setGoldenPoopVisible(true);
+                  setTimeout(() => setGoldenPoopVisible(false), 10000);
+                }
+                spawnCheck();
+              }, baseSpawnInterval);
+            };
+
+            spawnCheck();
+            return () => { if (goldenSpawnInterval.current) clearTimeout(goldenSpawnInterval.current); };
+          }, [goldenChanceMulti, goldenPoopVisible]);
+
+          // Golden Buff Timer
+          useEffect(() => {
+            if (goldenBuffActive && goldenBuffTime > 0) {
+              const timer = setInterval(() => setGoldenBuffTime(prev => prev - 1), 1000);
+              return () => clearInterval(timer);
+            } else if (goldenBuffTime <= 0) {
+              setGoldenBuffActive(false);
+            }
+          }, [goldenBuffActive, goldenBuffTime]);
+
+          const handleGoldenPoopClick = () => {
+            setGoldenPoopVisible(false);
+            setGoldenBuffActive(true);
+            setGoldenBuffTime(goldenBaseDuration);
+            addNotification(`✨ GOLDEN FLUSH! ${goldenBasePower}X MULTIPLIER! ✨`);
+          };
+
+          const handleManualClick = useCallback(() => {
+            const frenzyMulti = isFrenzy ? 2 : 1;
+            const goldenMulti = goldenBuffActive ? goldenBasePower : 1;
+            
+            const isCrit = Math.random() < critChance;
+            const critBonus = isCrit ? critMulti : 1;
+            
+            const gain = cpc * frenzyMulti * goldenMulti * critBonus;
+            setPoops(prev => prev + gain);
+            setTotalPoops(prev => prev + gain);
+
+            setCombo(prev => {
+              const next = prev + 1;
+              if (next >= 50 && !isFrenzy) {
+                setIsFrenzy(true);
+                addNotification("🔥 FIBER FRENZY ACTIVATED! 🔥");
+                setTimeout(() => setIsFrenzy(false), 10000);
+                return 0;
+              }
+              return next;
+            });
+
+            if (comboTimeout.current) window.clearTimeout(comboTimeout.current);
+            comboTimeout.current = window.setTimeout(() => setCombo(0), 1000);
+
+            return isCrit;
+          }, [cpc, isFrenzy, goldenBuffActive, goldenBasePower, critChance, critMulti]);
+
+          const addNotification = (text) => {
+            const id = Date.now();
+            setNotifications(prev => [...prev, { id, text }]);
+            setTimeout(() => setNotifications(prev => prev.filter(n => n.id !== id)), 4000);
+          };
+
+          const buyUpgrade = (upgradeId) => {
+            setUpgrades(prev => prev.map(u => {
+              if (u.id === upgradeId) {
+                const cost = Math.floor(u.basePrice * Math.pow(u.multiplier, u.owned));
+                if (poops >= cost) {
+                  setPoops(prevPoops => prevPoops - cost);
+                  return { ...u, owned: u.owned + 1 };
+                }
+              }
+              return u;
+            }));
+          };
+
+          return (
+            <div className={`min-h-screen flex flex-col md:flex-row bg-[#fdfcf0] text-[#4a2c2c] transition-colors duration-1000 ${isFrenzy ? 'frenzy-active' : ''}`}>
+              <div className="frenzy-overlay" />
+              
+              {goldenBuffActive && (
+                <div className="fixed inset-0 pointer-events-none z-0 bg-yellow-400/10 animate-pulse border-[10px] border-yellow-400/30" />
+              )}
+
+              {/* Sidebar */}
+              <motion.div 
+                initial={{ x: -100, opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                className="z-10 w-full md:w-80 p-6 flex flex-col gap-6 bg-[#efe9d5] border-r-4 border-[#dcd2b3] shadow-2xl"
+              >
+                <div className="text-center">
+                  <motion.h1 
+                    animate={isFrenzy ? { scale: [1, 1.1, 1], color: ['#78350f', '#f59e0b', '#78350f'] } : {}}
+                    transition={{ repeat: Infinity, duration: 1 }}
+                    className="text-4xl font-black text-[#78350f]"
+                  >
+                    PooPoo Tycoon
+                  </motion.h1>
+                  <div className="h-2 bg-gray-200 rounded-full mt-4 overflow-hidden">
+                     <motion.div 
+                        className="h-full bg-orange-500" 
+                        animate={{ width: `${(combo / 50) * 100}%` }}
+                     />
+                  </div>
+                  <p className="text-[10px] font-bold uppercase mt-1 opacity-50 tracking-tighter">Frenzy Meter</p>
+                </div>
+                
+                <Stats 
+                  pps={pps * (isFrenzy ? 3 : 1) * (goldenBuffActive ? goldenBasePower : 1)} 
+                  cpc={cpc * (isFrenzy ? 2 : 1) * (goldenBuffActive ? goldenBasePower : 1)} 
+                  total={totalPoops} 
+                  current={poops} 
+                />
+                
+                <PoopWisdom totalPoops={totalPoops} />
+
+                <div className="flex-1 overflow-hidden flex flex-col">
+                  <h2 className="text-xl font-bold mb-4 border-b-2 border-[#78350f] pb-1">Trophies</h2>
+                  <div className="space-y-2 overflow-y-auto pr-2">
+                    {achievements.map(ach => (
+                      <AchievementCard key={ach.id} ach={ach} totalPoops={totalPoops} pps={pps} />
+                    ))}
+                  </div>
+                </div>
+              </motion.div>
+
+              {/* Main Game */}
+              <main className="flex-1 relative flex flex-col items-center justify-center p-8 overflow-hidden z-10">
+                <GoldenPoop visible={goldenPoopVisible} position={goldenPoopPos} onClick={handleGoldenPoopClick} />
+
+                <div className="absolute top-4 right-4 flex flex-col gap-2 pointer-events-none z-50">
+                  <AnimatePresence>
+                    {notifications.map((n) => (
+                      <motion.div 
+                        key={n.id}
+                        initial={{ opacity: 0, x: 50, scale: 0.8 }}
+                        animate={{ opacity: 1, x: 0, scale: 1 }}
+                        exit={{ opacity: 0, x: 20, scale: 0.5 }}
+                        className="bg-[#78350f] text-white px-6 py-3 rounded-2xl shadow-xl font-bold text-sm border-2 border-orange-300"
+                      >
+                        {n.text}
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                </div>
+
+                <div className="text-center mb-12 relative">
+                  <AnimatePresence mode="wait">
+                     <motion.div 
+                        key={goldenBuffActive ? 'buff' : 'normal'}
+                        initial={{ y: 10, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        exit={{ y: -10, opacity: 0 }}
+                        className={`text-7xl font-black drop-shadow-lg ${goldenBuffActive ? 'text-yellow-600' : 'text-[#78350f]'}`}
+                      >
+                        {Math.floor(poops).toLocaleString()}
+                      </motion.div>
+                  </AnimatePresence>
+                  <div className="text-xl font-bold text-[#b45309] uppercase tracking-widest opacity-80">Brown Gold</div>
+                  
+                  <div className="flex gap-4 justify-center mt-4">
+                    {isFrenzy && (
+                      <motion.div animate={{ scale: [1, 1.2, 1] }} transition={{ repeat: Infinity }} className="text-orange-500 font-black text-xl">FRENZY!</motion.div>
+                    )}
+                    {goldenBuffActive && (
+                      <motion.div animate={{ scale: [1, 1.2, 1] }} transition={{ repeat: Infinity }} className="text-yellow-600 font-black text-xl">GOLDEN: {goldenBuffTime}s</motion.div>
+                    )}
+                  </div>
+                </div>
+
+                <Clicker 
+                  onClick={handleManualClick} 
+                  cpc={cpc * (isFrenzy ? 2 : 1) * (goldenBuffActive ? goldenBasePower : 1)} 
+                  isFrenzy={isFrenzy} 
+                  isGolden={goldenBuffActive}
+                />
+              </main>
+
+              {/* Shop */}
+              <motion.aside 
+                initial={{ x: 100, opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                className="w-full md:w-96 glass border-l-4 border-[#dcd2b3] p-6 overflow-y-auto h-screen z-10"
+              >
+                <h2 className="text-2xl font-black text-[#78350f] mb-6 border-b-2 border-[#78350f] pb-2 flex justify-between items-center">
+                  <span>Upgrades</span>
+                  <span className="text-sm opacity-50">🛒</span>
+                </h2>
+                <Shop upgrades={upgrades} poops={poops} onBuy={buyUpgrade} />
+              </motion.aside>
+            </div>
+          );
+        };
+
+        // Render the app
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
